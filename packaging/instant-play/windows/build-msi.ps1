@@ -9,7 +9,7 @@
 #
 # Inputs (env): PVZ2_EXE_FILE, OUT_MSI (default dist\PvZ2Native.msi).
 $ErrorActionPreference = 'Stop'
-$Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+$Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $Tag = if ($env:PVZ2_UPSTREAM_TAG) { $env:PVZ2_UPSTREAM_TAG } else { 'v2026.10.24' }
 $ExeFile = if ($env:PVZ2_EXE_FILE) { $env:PVZ2_EXE_FILE } else { Join-Path $Root 'dist\upstream\pvz2.exe' }
 $OutMsi = if ($env:OUT_MSI) { $env:OUT_MSI } else { Join-Path $Root 'dist\PvZ2Native.msi' }
