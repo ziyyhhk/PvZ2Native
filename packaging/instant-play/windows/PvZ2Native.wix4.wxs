@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- PvZ2Native.wix4.wxs -- WiX Toolset v4+ source -> PvZ2Native.msi
+<!-- PvZ2Native.wix4.wxs : WiX Toolset v4+ source -> PvZ2Native.msi
      Build:  wix build PvZ2Native.wix4.wxs -o PvZ2Native.msi
-     (requires the .NET-based WiX CLI: dotnet tool install --global wix)
+     (requires the .NET-based WiX CLI: dotnet tool install global wix)
      The v3 PvZ2Native.wxs in this folder is the equivalent for wixl/msitools.
      Installs per-user to %LOCALAPPDATA%\PvZ2Native\app. Game files are NOT
      embedded; pvz2-instant.ps1 fetches them on first run. -->

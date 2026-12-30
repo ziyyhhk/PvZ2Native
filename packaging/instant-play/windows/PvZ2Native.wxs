@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- PvZ2Native.wxs -- WiX installer source -> PvZ2Native.msi
+<!-- PvZ2Native.wxs : WiX installer source -> PvZ2Native.msi
      Installs per-user to %LOCALAPPDATA%\PvZ2Native\app (writable, so the
      instant launcher can fetch/cache game files on first run).
      Build on Windows:  wix build PvZ2Native.wxs -o PvZ2Native.msi

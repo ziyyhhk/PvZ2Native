@@ -42,4 +42,5 @@ Copy-Item (Join-Path $PSScriptRoot 'PvZ2Native.wix4.wxs') $Stage
 New-Item -ItemType Directory -Force -Path (Split-Path $OutMsi) | Out-Null
 Push-Location $Stage
 try { & $Wix.Source build PvZ2Native.wix4.wxs -o $OutMsi } finally { Pop-Location }
+if ($LASTEXITCODE -ne 0) { throw "wix build failed with exit code $LASTEXITCODE" }
 Write-Host "built: $OutMsi"
