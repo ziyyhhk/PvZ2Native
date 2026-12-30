@@ -22,6 +22,14 @@ for every package:
 Set `PVZ2_AUTO_DOWNLOAD=0` to never download and supply your own legally
 obtained files via `PVZ2_GAME_DIR` or by placing them next to the app.
 
+Saves: the engine resolves `userdata/` against the process cwd, so the
+launcher always runs the game from a stable save dir
+(`~/.local/share/PvZ2Native/save` on Linux, `%LOCALAPPDATA%\PvZ2Native\save`
+on Windows) and passes it as `--paths.save`. Existing
+`userdata/` + `prefs.dat` next to the app/in the launch folder migrate there once.
+Resolved `so`/`obb`/`save` paths are also written to the host `config.ini`
+(when writable), so a direct binary launch finds the game files too.
+
 ## Packages
 
 | File | Build | Needs |

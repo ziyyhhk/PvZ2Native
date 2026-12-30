@@ -155,21 +155,109 @@ fi
 
 # --- launch ------------------------------------------------------------------
 # Respect explicit user --paths.* args; only fill in what is missing.
+ORIG_CWD=$PWD
+SAVE_DIR=$DATA_DIR/save
 HAVE_SO=0; HAVE_OBB=0; HAVE_SAVE=0
 for _a in "$@"; do
     case "$_a" in
         --paths.so=*|--so=*) HAVE_SO=1 ;;
         --paths.obb=*|--obb=*) HAVE_OBB=1 ;;
-        --paths.save=*) HAVE_SAVE=1 ;;
+        --paths.save=*)
+            HAVE_SAVE=1
+            _sv=${_a#--paths.save=}
+            case "$_sv" in
+                /*) SAVE_DIR=$_sv ;;
+                *) SAVE_DIR=$HOST_DIR/$_sv ;;
+            esac
+            ;;
     esac
 done
-[ "$HAVE_SO" = "0" ] && set -- "$@" "--paths.so=$SO_FILE"
-[ "$HAVE_OBB" = "0" ] && set -- "$@" "--paths.obb=$OBB_FILE"
-# Read-only install dir (deb/flatpak/AppImage in a system folder): keep saves
-# in the writable user data dir.
-if [ "$HAVE_SAVE" = "0" ] && ! [ -w "$HOST_DIR" ]; then
-    mkdir -p "$DATA_DIR/save"
-    set -- "$@" "--paths.save=$DATA_DIR/save"
+mkdir -p "$SAVE_DIR"
+
+# Save migration: older launches scattered userdata/ + prefs.dat next to the
+# app or in the launch cwd (the engine resolves userdata/ against ".").
+# Adopt the first existing save found into the stable save dir (copy once).
+_src=""
+for _d in "$HOST_DIR" "$ORIG_CWD" "$BIN_DIR" "$HOME" "$HOME/Desktop" "$HOME/Downloads"; do
+    [ -n "$_d" ] && [ -d "$_d/userdata" ] && { _src=$_d; break; }
+done
+if [ -z "$_src" ]; then
+    for _d in "$HOST_DIR" "$ORIG_CWD" "$BIN_DIR" "$HOME" "$HOME/Desktop" "$HOME/Downloads"; do
+        [ -n "$_d" ] && [ -f "$_d/prefs.dat" ] && { _src=$_d; break; }
+    done
+fi
+if [ -n "$_src" ] && [ "$_src" != "$SAVE_DIR" ]; then
+    if [ ! -d "$SAVE_DIR/userdata" ] && [ -d "$_src/userdata" ]; then
+        cp -a "$_src/userdata" "$SAVE_DIR/userdata" \
+            && printf 'pvz2-instant: migrated save userdata/ from %s\n' "$_src" >&2
+    fi
+    if [ ! -f "$SAVE_DIR/prefs.dat" ] && [ -f "$_src/prefs.dat" ]; then
+        cp "$_src/prefs.dat" "$SAVE_DIR/prefs.dat" \
+            && printf 'pvz2-instant: migrated prefs.dat from %s\n' "$_src" >&2
+    fi
 fi
 
+# Persist the resolved paths into <host>/config.ini (when writable) so even a
+# direct binary launch finds the game files. Only keys the launcher resolved
+# (not user --paths.* overrides) are written.
+write_host_config() {
+    [ -w "$HOST_DIR" ] || return 0
+    _keys=""
+    [ "$HAVE_SO" = "0" ] && _keys="$_keys so"
+    [ "$HAVE_OBB" = "0" ] && _keys="$_keys obb"
+    [ "$HAVE_SAVE" = "0" ] && _keys="$_keys save"
+    [ -n "$_keys" ] || return 0
+    if command -v python3 >/dev/null 2>&1; then
+        PVZ2_CFG="$HOST_DIR/config.ini" PVZ2_CFG_KEYS="$_keys" \
+        PVZ2_CFG_SO="$SO_FILE" PVZ2_CFG_OBB="$OBB_FILE" PVZ2_CFG_SAVE="$SAVE_DIR" \
+        python3 - <<'PYEOF' || true
+import os, re
+from pathlib import Path
+cfg = Path(os.environ["PVZ2_CFG"])
+allvals = {"so": os.environ["PVZ2_CFG_SO"], "obb": os.environ["PVZ2_CFG_OBB"],
+           "save": os.environ["PVZ2_CFG_SAVE"]}
+vals = {k: allvals[k] for k in os.environ["PVZ2_CFG_KEYS"].split() if k in allvals}
+lines = cfg.read_text(errors="replace").splitlines() if cfg.exists() else []
+out, section, seen, saw_paths = [], None, set(), False
+for ln in lines:
+    m = re.match(r"\s*\[(.+)\]", ln)
+    if m:
+        if section == "paths":
+            for k, v in vals.items():
+                if k not in seen:
+                    out.append(f"{k} = {v}"); seen.add(k)
+        section = m.group(1).strip().lower()
+        saw_paths = saw_paths or section == "paths"
+        out.append(ln); continue
+    m = re.match(r"\s*;?\s*(so|obb|save)\s*=", ln) if section == "paths" else None
+    if m and m.group(1) in vals:
+        k = m.group(1)
+        if k not in seen:
+            out.append(f"{k} = {vals[k]}"); seen.add(k)
+        continue
+    out.append(ln)
+if section == "paths":
+    for k, v in vals.items():
+        if k not in seen:
+            out.append(f"{k} = {v}")
+elif not saw_paths:
+    out += ["", "[paths]"] + [f"{k} = {v}" for k, v in vals.items()]
+cfg.write_text("\n".join(out) + "\n")
+PYEOF
+    elif [ ! -f "$HOST_DIR/config.ini" ]; then
+        printf '[paths]\nso = %s\nobb = %s\nsave = %s\n' \
+            "$SO_FILE" "$OBB_FILE" "$SAVE_DIR" > "$HOST_DIR/config.ini" || true
+    fi
+}
+write_host_config || true
+
+[ "$HAVE_SO" = "0" ] && set -- "$@" "--paths.so=$SO_FILE"
+[ "$HAVE_OBB" = "0" ] && set -- "$@" "--paths.obb=$OBB_FILE"
+[ "$HAVE_SAVE" = "0" ] && set -- "$@" "--paths.save=$SAVE_DIR"
+
+# The engine resolves userdata/ against the cwd ("Resources_GetUserDataFolder"
+# returns "."), so run from the stable save dir: saves land in the same place
+# no matter where/by what the game was launched from.
+cd "$SAVE_DIR" || err "cannot cd to save dir $SAVE_DIR"
+printf 'pvz2-instant: save dir %s\n' "$SAVE_DIR" >&2
 exec "$PVZ2_BIN" "$@"

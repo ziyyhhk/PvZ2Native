@@ -56,5 +56,31 @@ if (-not $So -or -not $Obb) {
 
 $SaveDir = Join-Path $DataDir 'save'
 New-Item -ItemType Directory -Force -Path $SaveDir | Out-Null
+
+# Save migration: older launches scattered userdata/ + prefs.dat next to the
+# exe or in the launch cwd (the engine resolves userdata/ against ".").
+# Adopt the first existing save found into the stable save dir (copy once).
+$Src = $null
+foreach ($d in @($PSScriptRoot, (Get-Location).Path, $env:USERPROFILE)) {
+    if ($d -and (Test-Path (Join-Path $d 'userdata'))) { $Src = $d; break }
+}
+if (-not $Src) {
+    foreach ($d in @($PSScriptRoot, (Get-Location).Path, $env:USERPROFILE)) {
+        if ($d -and (Test-Path (Join-Path $d 'prefs.dat'))) { $Src = $d; break }
+    }
+}
+if ($Src -and $Src -ne $SaveDir) {
+    if (-not (Test-Path (Join-Path $SaveDir 'userdata')) -and (Test-Path (Join-Path $Src 'userdata'))) {
+        Copy-Item (Join-Path $Src 'userdata') $SaveDir -Recurse -Force
+        Write-Host "PvZ2Native: migrated save userdata/ from $Src"
+    }
+    if (-not (Test-Path (Join-Path $SaveDir 'prefs.dat')) -and (Test-Path (Join-Path $Src 'prefs.dat'))) {
+        Copy-Item (Join-Path $Src 'prefs.dat') $SaveDir -Force
+        Write-Host "PvZ2Native: migrated prefs.dat from $Src"
+    }
+}
+
 $ArgsList = @("--paths.so=$So", "--paths.obb=$Obb", "--paths.save=$SaveDir") + $args
-Start-Process -FilePath $Exe -ArgumentList $ArgsList
+# Working directory = save dir, so the engine's cwd-relative userdata/ lands
+# in the stable save dir no matter how the game was launched.
+Start-Process -FilePath $Exe -ArgumentList $ArgsList -WorkingDirectory $SaveDir
