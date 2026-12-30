@@ -16,7 +16,7 @@ on:
       tag_name:
         description: "Release tag to create (e.g. v2026.10.24-instant1)"
         required: true
-        default: "v2026.10.24-instant1"
+        default: "v2026.10.24-instant2"
   push:
     tags:
       - "v*-instant*"
