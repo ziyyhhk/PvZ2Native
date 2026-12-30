@@ -20,8 +20,8 @@
               <File Id="pvz2.exe" Source="pvz2.exe" KeyPath="yes" />
             </Component>
             <Component Id="InstantLauncher" Guid="A1B2C3D4-1111-4A00-9000-000000000002">
-              <File Id="pvz2-instant.cmd" Source="pvz2-instant.cmd" KeyPath="yes" />
-              <File Id="pvz2-instant.ps1" Source="pvz2-instant.ps1" />
+              <File Id="pvz2_instant_cmd" Source="pvz2-instant.cmd" KeyPath="yes" />
+              <File Id="pvz2_instant_ps1" Source="pvz2-instant.ps1" />
             </Component>
             <Component Id="StartMenuShortcut" Guid="A1B2C3D4-1111-4A00-9000-000000000003">
               <RegistryValue Root="HKCU" Key="Software\Pvz2Native" Name="installed" Type="integer" Value="1" KeyPath="yes" />

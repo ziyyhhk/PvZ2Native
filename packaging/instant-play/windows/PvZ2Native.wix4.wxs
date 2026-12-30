@@ -18,8 +18,8 @@
             <File Id="pvz2.exe" Source="pvz2.exe" KeyPath="yes" />
           </Component>
           <Component Id="InstantLauncher">
-            <File Id="pvz2-instant.cmd" Source="pvz2-instant.cmd" KeyPath="yes" />
-            <File Id="pvz2-instant.ps1" Source="pvz2-instant.ps1" />
+            <File Id="pvz2_instant_cmd" Source="pvz2-instant.cmd" KeyPath="yes" />
+            <File Id="pvz2_instant_ps1" Source="pvz2-instant.ps1" />
           </Component>
         </Directory>
       </Directory>

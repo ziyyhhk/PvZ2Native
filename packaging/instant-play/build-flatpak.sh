@@ -61,6 +61,8 @@ then
     ICON_ARG="--filesystem=host"
 fi
 [ -n "$ICON_ARG" ] || true
+ICON_INSTALL=""
+[ -f "$STAGE/pvz2.png" ] && ICON_INSTALL="      - install -Dm0644 pvz2.png /app/share/icons/hicolor/256x256/apps/com.github.ziyyhhk.PvZ2Native.png"
 
 cat > "$STAGE/manifest.yml" <<EOF
 app-id: com.github.ziyyhhk.PvZ2Native
@@ -86,6 +88,7 @@ modules:
       - install -Dm0755 share/pvz2native/extract-game-files.py /app/share/pvz2native/extract-game-files.py
       - cp -a share/pvz2native/assets /app/bin/assets
       - install -Dm0644 pvz2.desktop /app/share/applications/com.github.ziyyhhk.PvZ2Native.desktop
+${ICON_INSTALL}
     sources:
       - type: dir
         path: .
