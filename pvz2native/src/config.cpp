@@ -58,6 +58,10 @@ namespace {
  * pvz2_config() before pvz2_config_load() runs. */
 pvz2_config_t g_config{};
 
+/* Path of the loaded config.ini, kept for the one-shot [stats] writers (they re-read and
+ * rewrite just that file without a full save/load cycle). */
+static char g_ini_path_buf[1024] = "";
+
 /* Default resource file names, resolved under <exe_dir>. kSettings quotes
  * these in the seeded file's documentation, so the two cannot disagree. */
 constexpr char kDefaultSoName[] = "libPVZ2.so";
@@ -230,6 +234,17 @@ const Setting kSettings[] = {
      "the screen is whichever is lower, this or the monitor's refresh rate.\n"
      "  0 = no limit at all (vsync off too: tearing, one core saturated).",
      "60", nullptr},
+
+    {"stats", "coins", nullptr, Kind::kInt, offsetof(pvz2_config_t, stats_coins), 0,
+     "One-shot override written by Configuration -> Stats: at the next boot\n"
+     "the coins balance in the save is set to this value (your save is backed\n"
+     "up first), then the key is removed. Absent/-1 = no override pending.",
+     nullptr, "-1"},
+    {"stats", "gems", nullptr, Kind::kInt, offsetof(pvz2_config_t, stats_gems), 0,
+     "One-shot override written by Configuration -> Stats: at the next boot\n"
+     "the gems balance in the save is set to this value (your save is backed\n"
+     "up first), then the key is removed. Absent/-1 = no override pending.",
+     nullptr, "-1"},
 
     {"game", "user_locale", nullptr, Kind::kString, offsetof(pvz2_config_t, user_locale),
      sizeof(g_config.user_locale),
@@ -574,8 +589,8 @@ const DefaultShortcut kDefaultShortcuts[] = {
     {"plant_7", "7 / 0.05,0.76 / 0.06,0.75"},
     {"plant_8", "8 / 0.05,0.86 / 0.06,0.85"},
     {"replay", "R / 0.05,0.96 / 0.06,0.94"},
-    {"speed", "SPACE / 0.91,0.07 / 0.88,0.06"},
-    {"pause", "ENTER / 0.97,0.07 / 0.96,0.06"},
+    {"speed", "COMMA / 0.91,0.07 / 0.88,0.06"},
+    {"pause", "SPACE / 0.97,0.07 / 0.96,0.06"},
     {"plant_food", "F / 0.37,0.94 / 0.22,0.94"},
     {"power_1", "Q / 0.70,0.94 / 0.59,0.94"},
     {"power_2", "W / 0.77,0.94 / 0.69,0.94"},
@@ -949,13 +964,14 @@ void seed_default(const char *ini_path) {
     fputs("\n[shortcuts]\n"
           "; Dynamic keyboard-to-tap binds. Any key that starts with bind_ is parsed.\n"
           "; Format: bind_name = KEY / x16,y16 [/ x43,y43]\n"
-          ";   KEY     = SDL key name (examples: 1, Q, SPACE, ENTER)\n"
+          ";   KEY     = SDL key name (examples: 1, Q, SPACE, ENTER, COMMA)\n"
           ";   x16,y16 = normalized tap on 16:9 layouts (always used by the settings preview)\n"
           ";   x43,y43 = optional normalized tap on 4:3 layouts; if omitted, 16:9 is used\n"
           "; Spaces around '/' are optional. Legacy KEY,x,y is still accepted.\n",
           f);
     for (const DefaultShortcut &d : kDefaultShortcuts)
         std::fprintf(f, "bind_%s = %s\n", d.name, d.value);
+    std::fprintf(f, "_bind_defaults_version = 2\n");
 
     seed_default_board_and_gamepad_binds(f);
 
@@ -1535,6 +1551,49 @@ void heal_config_ini(const char *ini_path) {
         if (insert_commented_ini_key(lines, s.section, s.key, example_for(s), s.comment)) dirty = true;
     }
 
+    /* One-time bind-defaults migration (v2: pause=SPACE, speed=COMMA).
+     * Only when BOTH binds still match the exact old defaults (key and
+     * coordinates) -- a customized bind on either side blocks migration of
+     * both -- and only once: the sentinel is written on first heal either
+     * way, so a later manual return to ENTER/SPACE is never re-migrated. */
+    {
+        std::string ver;
+        if (!find_ini_key(lines, "shortcuts", "_bind_defaults_version", &ver)) {
+            auto bind_is_old_default = [&](const char *bind_key, const char *old_key_name,
+                                           double ox, double oy, double ox43, double oy43) {
+                std::string raw, kn;
+                double x = 0, y = 0, x43 = 0, y43 = 0;
+                int has_43 = 0;
+                if (!find_ini_key(lines, "shortcuts", bind_key, &raw)) return false;
+                if (!decode_shortcut_value(raw, &kn, &x, &y, &x43, &y43, &has_43)) return false;
+                const double eps = 0.002;
+                return SDL_strcasecmp(kn.c_str(), old_key_name) == 0 && has_43 &&
+                       std::fabs(x - ox) < eps && std::fabs(y - oy) < eps &&
+                       std::fabs(x43 - ox43) < eps && std::fabs(y43 - oy43) < eps;
+            };
+            const bool old_speed = bind_is_old_default("bind_speed", "SPACE", 0.91, 0.07, 0.88, 0.06);
+            const bool old_pause = bind_is_old_default("bind_pause", "ENTER", 0.97, 0.07, 0.96, 0.06);
+            if (old_speed && old_pause) {
+                if (upsert_ini_key(lines, "shortcuts", "bind_speed",
+                                   format_bind_value("COMMA", 0.91f, 0.07f, 1, 0.88f, 0.06f).c_str()))
+                    dirty = true;
+                if (upsert_ini_key(lines, "shortcuts", "bind_pause",
+                                   format_bind_value("SPACE", 0.97f, 0.07f, 1, 0.96f, 0.06f).c_str()))
+                    dirty = true;
+                /* Patch the in-memory table too (heal runs after parse). */
+                for (unsigned i = 0; i < g_config.shortcut_count; ++i) {
+                    if (SDL_strcasecmp(g_config.shortcuts[i].name, "speed") == 0)
+                        std::snprintf(g_config.shortcuts[i].key,
+                                      sizeof(g_config.shortcuts[i].key), "COMMA");
+                    else if (SDL_strcasecmp(g_config.shortcuts[i].name, "pause") == 0)
+                        std::snprintf(g_config.shortcuts[i].key,
+                                      sizeof(g_config.shortcuts[i].key), "SPACE");
+                }
+            }
+            if (upsert_ini_key(lines, "shortcuts", "_bind_defaults_version", "2")) dirty = true;
+        }
+    }
+
     for (const DefaultShortcut &d : kDefaultShortcuts) {
         char key[64];
         std::snprintf(key, sizeof(key), "bind_%s", d.name);
@@ -1587,9 +1646,13 @@ void resolve_override_paths() {
 }  // namespace
 
 extern "C" void pvz2_config_load(const char *ini_path, const char *base_dir) {
+    if (ini_path != nullptr)
+        std::snprintf(g_ini_path_buf, sizeof(g_ini_path_buf), "%s", ini_path);
     g_base_dir = base_with_sep(base_dir);
     g_config = pvz2_config_t{}; /* reset to all-zero before (re)reading */
     g_config.emulate_iap = 0;
+    g_config.stats_coins = -1;
+    g_config.stats_gems = -1;
     g_config.use_cdn = 1;
     g_config.allow_repeat_quests = 1;
     g_config.achievement_notifications = 1;
@@ -2112,4 +2175,101 @@ extern "C" int pvz2_config_apply_overlay_settings(int fullscreen, int width, int
      * fixed for the session once the guest has asked. CDN: the engine reads its
      * event files once at boot. All need a relaunch. */
     return (locale_changed || iap_changed || cdn_changed) ? 1 : 0;
+}
+
+extern "C" const char *pvz2_config_ini_path(void) { return g_ini_path_buf; }
+
+/* Sets (value >= 0) or clears (value < 0) one one-shot [stats] override, both in the live
+ * config and config.ini. Applied to the save at the next boot by pvz2_apply_stat_overrides(). */
+extern "C" void pvz2_config_set_stat_override(int which, int value) {
+    const bool coins = (which == 0);
+    const char *key = coins ? "coins" : "gems";
+    if (coins) g_config.stats_coins = value;
+    else g_config.stats_gems = value;
+    if (g_ini_path_buf[0] == '\0') return;
+
+    FILE *f = std::fopen(g_ini_path_buf, "rb");
+    std::vector<std::string> lines;
+    if (f != nullptr) {
+        char buf[1024];
+        while (std::fgets(buf, sizeof(buf), f) != nullptr) lines.push_back(buf);
+        std::fclose(f);
+    }
+
+    if (value < 0) { /* drop the key line from [stats] */
+        std::string section;
+        std::vector<std::string> kept;
+        kept.reserve(lines.size());
+        bool dirty = false;
+        for (const std::string &ln : lines) {
+            const std::string s2 = trim(ln);
+            if (!s2.empty() && s2.front() == '[' && s2.back() == ']') {
+                section = lower(trim(s2.substr(1, s2.size() - 2)));
+                kept.push_back(ln);
+                continue;
+            }
+            if (section == "stats") {
+                const std::size_t eq = s2.find('=');
+                if (eq != std::string::npos) {
+                    const std::string k = lower(trim(s2.substr(0, eq)));
+                    if (k == key) { dirty = true; continue; }
+                }
+            }
+            kept.push_back(ln);
+        }
+        if (!dirty) return;
+        f = std::fopen(g_ini_path_buf, "wb");
+        if (f == nullptr) return;
+        for (const auto &l : kept) std::fputs(l.c_str(), f);
+        std::fclose(f);
+        return;
+    }
+
+    upsert_ini_key(lines, "stats", key, std::to_string(value).c_str());
+    f = std::fopen(g_ini_path_buf, "wb");
+    if (f == nullptr) return;
+    for (const auto &l : lines) std::fputs(l.c_str(), f);
+    std::fclose(f);
+}
+
+extern "C" void pvz2_config_clear_stat_overrides(const char *ini_path) {
+    g_config.stats_coins = -1;
+    g_config.stats_gems = -1;
+    if (!ini_path) return;
+    FILE *f = std::fopen(ini_path, "rb");
+    if (!f) return;
+    std::vector<std::string> lines;
+    {
+        char buf[1024];
+        while (std::fgets(buf, sizeof(buf), f) != nullptr) lines.push_back(buf);
+    }
+    std::fclose(f);
+    bool dirty = false;
+    std::string section;
+    std::vector<std::string> kept;
+    kept.reserve(lines.size());
+    for (const std::string &ln : lines) {
+        const std::string s = trim(ln);
+        if (!s.empty() && s.front() == '[' && s.back() == ']') {
+            section = lower(trim(s.substr(1, s.size() - 2)));
+            kept.push_back(ln);
+            continue;
+        }
+        if (section == "stats") {
+            const std::size_t eq = s.find('=');
+            if (eq != std::string::npos) {
+                const std::string key = lower(trim(s.substr(0, eq)));
+                if (key == "coins" || key == "gems") {
+                    dirty = true;
+                    continue; /* drop the one-shot override line */
+                }
+            }
+        }
+        kept.push_back(ln);
+    }
+    if (!dirty) return;
+    f = std::fopen(ini_path, "wb");
+    if (!f) return;
+    for (const auto &l : kept) std::fputs(l.c_str(), f);
+    std::fclose(f);
 }

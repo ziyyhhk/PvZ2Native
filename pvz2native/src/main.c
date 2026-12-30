@@ -310,6 +310,7 @@ static SDL_Scancode shortcut_scancode_from_name(const char *key) {
     if (SDL_strcasecmp(key, "RETURN") == 0) return SDL_SCANCODE_RETURN;
     if (SDL_strcasecmp(key, "KP_ENTER") == 0) return SDL_SCANCODE_KP_ENTER;
     if (SDL_strcasecmp(key, "SPACE") == 0) return SDL_SCANCODE_SPACE;
+    if (SDL_strcasecmp(key, "COMMA") == 0 || strcmp(key, ",") == 0) return SDL_SCANCODE_COMMA;
     return SDL_GetScancodeFromName(key);
 }
 
@@ -1863,6 +1864,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     pvz2_fix_future_save_dates();
+    pvz2_apply_stat_overrides();
 
     /* PvZ2's .so only imports gl* symbols, never egl* -- on real Android the
      * Java-side GLSurfaceView owns EGL context creation and the native side

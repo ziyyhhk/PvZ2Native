@@ -157,6 +157,13 @@ typedef struct pvz2_config {
      * config.cpp, which is also what the generated config.ini is written from. */
     int fps_limit;
 
+    /* One-shot Stats overrides ([stats] section), written by the settings
+     * screen's Stats page and applied to the save files at the next boot
+     * (see pvz2_apply_stat_overrides in save_dates), then cleared.
+     * -1 (or absent) = no override pending. */
+    int stats_coins;
+    int stats_gems;
+
     /* What AndroidHttpProxy.GetNetworkStatus() reports to the engine:
      *   0 -- no network        1 -- mobile        2 -- Wi-Fi
      *
@@ -278,6 +285,18 @@ void pvz2_reload_shortcuts(void);
  * rewrite_cdn changed),
  * 0 if everything else can be applied live. achievement_notifications is always
  * applied live (no relaunch). */
+/* Removes the one-shot [stats] coins/gems overrides from ini_path and from
+ * the live config (back to unset). Called after pvz2_apply_stat_overrides()
+ * has spliced them into the save files. */
+void pvz2_config_clear_stat_overrides(const char *ini_path);
+
+/* Path of the loaded config.ini, or "" when none was given to pvz2_config_load. */
+const char *pvz2_config_ini_path(void);
+
+/* Sets (value >= 0) or clears (value < 0) one one-shot [stats] override, both in the live
+ * config and config.ini. Applied to the save at the next boot. */
+void pvz2_config_set_stat_override(int which, int value); /* which: 0 = coins, 1 = gems */
+
 int pvz2_config_apply_overlay_settings(int fullscreen, int width, int height,
                                        int fps_limit, const char *locale,
                                        const char *currency_symbol,

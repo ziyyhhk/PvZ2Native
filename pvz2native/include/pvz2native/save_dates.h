@@ -21,6 +21,15 @@ extern "C" {
  * Returns the number of timestamps changed. Call after the config is loaded, before the session. */
 int pvz2_fix_future_save_dates(void);
 
+/* Reads the current coins/gems balances from userdata/pp.dat (the profile object's `c`/`g`
+ * ints). Returns 1 when at least one value was read; out-params are set to -1 when unknown. */
+int pvz2_read_stat_values(int *coins, int *gems);
+
+/* Applies the one-shot [stats] coins/gems overrides from config to pp.dat + snapshot*.dat,
+ * backs the files up under backups/ first, then clears the overrides. Call before the guest
+ * loads its save. Idempotent; returns the number of files updated. */
+int pvz2_apply_stat_overrides(void);
+
 #ifdef __cplusplus
 }
 

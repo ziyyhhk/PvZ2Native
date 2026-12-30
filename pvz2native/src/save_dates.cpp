@@ -156,3 +156,176 @@ int pvz2_fix_repeat_quests(const std::vector<std::uint32_t> &repeatable_sorted) 
     }
     return total;
 }
+
+/* ---------------------------------------------------------------------------
+ * One-shot Stats overrides (Configuration -> Stats).
+ *
+ * The settings screen cannot touch the save while the guest session is live -- the engine
+ * rewrites it during play -- so it records the desired coins/gems in [stats] in config.ini.
+ * At the next boot, before the guest loads anything, the values are spliced into every save
+ * file that still exists (pp.dat + snapshots, exactly like the repairs above), a timestamped
+ * backup is taken first, and the override keys are removed again. Setting an absolute value is
+ * idempotent, so a retried boot is safe.
+ * ------------------------------------------------------------------------ */
+namespace {
+
+/* Absolute path of `rel` ("userdata/pp.dat") against [paths] save, which is absolute after
+ * pvz2_config_load. Falls back to the process cwd, which is what the repairs use. */
+std::string save_base(void) {
+    const pvz2_config_t *cfg = pvz2_config();
+    if (cfg && cfg->save_dir[0]) return std::string(cfg->save_dir);
+    return std::string(".");
+}
+
+std::string save_path(const char *rel) {
+    std::string base = save_base();
+    if (!base.empty() && base.back() != '/') base += '/';
+    return base + rel;
+}
+
+/* The profile object is the one array element of `objects` that carries the `c` (coins) and
+ * `g` (gems) ints -- see the save-dumper notes in the Configuration work. Returns the number of
+ * stat nodes located (0/1/2) and, when `edits` is non-null, queues byte splices for the ones
+ * whose value differs from what was requested. */
+const RtonNode *find_profile_object(const RtonNode &root) {
+    const RtonNode *objects = root.find("objects");
+    if (objects == nullptr || objects->kind != RtonNode::Arr) return nullptr;
+    for (const RtonNode &obj : objects->a) {
+        if (obj.kind != RtonNode::Obj) continue;
+        const RtonNode *c = obj.get("c");
+        const RtonNode *g = obj.get("g");
+        if ((c != nullptr && c->kind == RtonNode::Int) || (g != nullptr && g->kind == RtonNode::Int))
+            return &obj;
+    }
+    return nullptr;
+}
+
+bool profile_has_stats(const RtonNode &root, int want_coins, int want_gems) {
+    const RtonNode *obj = find_profile_object(root);
+    if (obj == nullptr) return false;
+    if (want_coins >= 0) {
+        const RtonNode *c = obj->get("c");
+        if (c == nullptr || c->kind != RtonNode::Int || c->i != (std::int64_t)want_coins) return false;
+    }
+    if (want_gems >= 0) {
+        const RtonNode *g = obj->get("g");
+        if (g == nullptr || g->kind != RtonNode::Int || g->i != (std::int64_t)want_gems) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+extern "C" int pvz2_read_stat_values(int *coins, int *gems) {
+    if (coins) *coins = -1;
+    if (gems) *gems = -1;
+    const std::string path = save_path("userdata/pp.dat");
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) return 0;
+    const std::vector<std::uint8_t> data = pvz2native::host_files::read(path);
+    RtonNode root;
+    if (!pvz2native::rton_parse(data, root)) return 0;
+    const RtonNode *obj = find_profile_object(root);
+    if (obj == nullptr) return 0;
+    int found = 0;
+    if (const RtonNode *c = obj->get("c"); c != nullptr && c->kind == RtonNode::Int) {
+        if (coins) *coins = (int)c->i;
+        ++found;
+    }
+    if (const RtonNode *g = obj->get("g"); g != nullptr && g->kind == RtonNode::Int) {
+        if (gems) *gems = (int)g->i;
+        ++found;
+    }
+    return found > 0 ? 1 : 0;
+}
+
+extern "C" int pvz2_apply_stat_overrides(void) {
+    const pvz2_config_t *cfg = pvz2_config();
+    if (cfg == nullptr) return 0;
+    const int want_coins = cfg->stats_coins;
+    const int want_gems = cfg->stats_gems;
+    if (want_coins < 0 && want_gems < 0) return 0;
+
+    /* Safety backup of everything we are about to touch (timestamped, kept forever). */
+    {
+        std::error_code ec;
+        const std::string dir = save_base() + "/backups";
+        std::filesystem::create_directories(dir, ec);
+        if (!ec) {
+            const std::string stamp = std::to_string((long long)std::time(nullptr));
+            const std::string backup = dir + "/stats-" + stamp;
+            std::filesystem::create_directories(backup, ec);
+            if (!ec) {
+                for (const char *name : kSaveFiles) {
+                    std::error_code e2;
+                    const std::string src = save_path(name);
+                    if (!std::filesystem::is_regular_file(src, e2)) continue;
+                    const std::filesystem::path fn = std::filesystem::path(name).filename();
+                    std::filesystem::copy_file(src, backup + "/" + fn.string(),
+                                               std::filesystem::copy_options::overwrite_existing, e2);
+                }
+            }
+        }
+    }
+
+    int applied = 0, failed = 0;
+    for (const char *name : kSaveFiles) {
+        const std::string path = save_path(name);
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(path, ec)) continue;
+        const std::vector<std::uint8_t> data = pvz2native::host_files::read(path);
+
+        RtonNode root;
+        if (!pvz2native::rton_parse(data, root)) {
+            pvz2_log("[stats] %s: not understood as RTON -- left untouched", path.c_str());
+            ++failed;
+            continue;
+        }
+        const RtonNode *obj = find_profile_object(root);
+        if (obj == nullptr) {
+            pvz2_log("[stats] %s: no profile object found -- left untouched", path.c_str());
+            ++failed;
+            continue;
+        }
+        /* const_cast is not involved: `obj` points into `root`; collect the byte ranges. */
+        std::vector<RtonEdit> edits;
+        auto queue_int = [&](const char *key, int want) {
+            if (want < 0) return;
+            const RtonNode *n = obj->get(key);
+            if (n == nullptr || n->kind != RtonNode::Int) return;
+            if (n->i == (std::int64_t)(std::int64_t)want) return;
+            edits.push_back({n->begin, n->end, pvz2native::rton_encode_int(n->tag, (std::uint64_t)(std::int64_t)want)});
+        };
+        queue_int("c", want_coins);
+        queue_int("g", want_gems);
+        if (edits.empty()) { /* already at the desired values */
+            ++applied;
+            continue;
+        }
+
+        const std::vector<std::uint8_t> out = pvz2native::rton_apply_edits(data, std::move(edits));
+        RtonNode check;
+        if (!pvz2native::rton_parse(out, check) || !profile_has_stats(check, want_coins, want_gems)) {
+            pvz2_log("[stats] %s: rewrite did not verify -- left untouched", path.c_str());
+            ++failed;
+            continue;
+        }
+        if (!pvz2native::host_files::write_atomic(path, out)) {
+            pvz2_log("[stats] %s: could not replace the file", path.c_str());
+            ++failed;
+            continue;
+        }
+        pvz2_log("[stats] %s: coins=%d gems=%d", path.c_str(), want_coins, want_gems);
+        ++applied;
+    }
+
+    if (failed == 0) {
+        extern const char *pvz2_config_ini_path(void);
+        pvz2_config_clear_stat_overrides(pvz2_config_ini_path());
+        pvz2_log("[stats] override applied and cleared (%d file(s))", applied);
+    } else {
+        /* Idempotent by construction; keep the override so the next boot retries. */
+        pvz2_log("[stats] override kept: %d file(s) could not be updated", failed);
+    }
+    return applied;
+}

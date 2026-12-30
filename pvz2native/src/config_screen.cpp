@@ -29,6 +29,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <ctime>
+#include <filesystem>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -197,6 +199,31 @@ struct Strings {
 	const char *events_config;  /* "Events" row label / panel title */
 	const char *events_enable;  /* checkbox: read events from the (emulated) CDN */
 	const char *events_force_local; /* checkbox: re-copy the OBB event files at every launch */
+	const char *data_config;    /* "Data" row label / screen title */
+	const char *data_save;      /* "Save Data" row */
+	const char *data_load;      /* "Load Data" row / picker title */
+	const char *data_reset;     /* "Reset Data" row */
+	const char *data_no_backups;/* "No backups found" info row */
+	const char *stats_config;   /* "Stats" row label / screen title */
+	const char *stats_coins;    /* "Coins" row */
+	const char *stats_gems;     /* "Gems" row */
+	const char *stats_plants;   /* "Plant Levels" row */
+	const char *ok_btn;         /* "OK" */
+	const char *apply_btn;      /* "APPLY" */
+	const char *load_btn;       /* "LOAD" */
+	const char *reset_btn;      /* "RESET" */
+	const char *data_reset_msg1;
+	const char *data_reset_msg2;
+	const char *data_load_msg1;
+	const char *data_load_msg2;
+	const char *stats_open_msg1;
+	const char *stats_open_msg2;
+	const char *stats_apply_msg1;
+	const char *stats_apply_msg2;
+	const char *stats_plants_msg1;
+	const char *stats_plants_msg2;
+	const char *backup_done_msg1;
+	const char *backup_fail_msg1;
 };
 
 static const Strings kStringsEN = {
@@ -219,7 +246,23 @@ static const Strings kStringsEN = {
 	"quit the game?",
 	"QUIT", "CANCEL",
 	"Display",
-	"Events", "Enable Events", "Force Local Events"
+	"Events", "Enable Events", "Force Local Events",
+	"Data",
+	"Save Data", "Load Data", "Reset Data", "No backups found",
+	"Stats", "Coins", "Gems", "Plant Levels",
+	"OK", "APPLY", "LOAD", "RESET",
+	"Reset ALL game data?",
+	"This cannot be undone.",
+	"Restore this backup?",
+	"Your current save will be replaced.",
+	"Stats edits your save file.",
+	"Continue?",
+	"Apply on next launch?",
+	"The save is updated at startup.",
+	"Plant levels are not stored",
+	"in this save version.",
+	"Backup saved.",
+	"Could not save backup."
 };
 static const Strings kStringsES = {
 	"Configuración",
@@ -241,7 +284,23 @@ static const Strings kStringsES = {
 	"salir del juego?",
 	"SALIR", "CANCELAR",
 	"Pantalla",
-	"Eventos", "Activar eventos", "Forzar eventos locales"
+	"Eventos", "Activar eventos", "Forzar eventos locales",
+	"Datos",
+	"Guardar datos", "Cargar datos", "Restablecer datos", "Sin copias de seguridad",
+	"Estadísticas", "Monedas", "Gemas", "Niveles de plantas",
+	"OK", "APLICAR", "CARGAR", "RESTABLECER",
+	"¿Restablecer TODOS los datos?",
+	"Esto no se puede deshacer.",
+	"¿Restaurar esta copia?",
+	"Se reemplazará tu partida actual.",
+	"Estadísticas edita tu partida.",
+	"¿Continuar?",
+	"¿Aplicar en el próximo inicio?",
+	"La partida se actualizará al iniciar.",
+	"Los niveles de plantas no se",
+	"guardan en esta versión.",
+	"Copia guardada.",
+	"No se pudo guardar la copia."
 };
 static const Strings kStringsFR = {
 	"Configuration",
@@ -263,7 +322,23 @@ static const Strings kStringsFR = {
 	"quitter le jeu ?",
 	"QUITTER", "ANNULER",
 	"Écran",
-	"Événements", "Activer les événements", "Forcer les événements locaux"
+	"Événements", "Activer les événements", "Forcer les événements locaux",
+	"Données",
+	"Sauvegarder les données", "Charger les données", "Réinitialiser les données", "Aucune sauvegarde",
+	"Statistiques", "Pièces", "Gemmes", "Niveaux de plantes",
+	"OK", "APPLIQUER", "CHARGER", "RÉINITIALISER",
+	"Réinitialiser TOUTES les données ?",
+	"Cette action est définitive.",
+	"Restaurer cette sauvegarde ?",
+	"Votre partie actuelle sera remplacée.",
+	"Statistiques modifie votre sauvegarde.",
+	"Continuer ?",
+	"Appliquer au prochain lancement ?",
+	"La sauvegarde sera mise à jour au démarrage.",
+	"Les niveaux de plantes ne sont",
+	"pas stockés dans cette version.",
+	"Sauvegarde créée.",
+	"Impossible de créer la sauvegarde."
 };
 static const Strings kStringsDE = {
 	"Konfiguration",
@@ -285,7 +360,23 @@ static const Strings kStringsDE = {
 	"wirklich beenden?",
 	"BEENDEN", "ABBRECHEN",
 	"Bildschirm",
-	"Events", "Events aktivieren", "Lokale Events erzwingen"
+	"Events", "Events aktivieren", "Lokale Events erzwingen",
+	"Daten",
+	"Daten speichern", "Daten laden", "Daten zurücksetzen", "Keine Backups",
+	"Statistiken", "Münzen", "Edelsteine", "Pflanzen-Stufen",
+	"OK", "ANWENDEN", "LADEN", "ZURÜCKSETZEN",
+	"ALLE Spieldaten zurücksetzen?",
+	"Das kann nicht rückgängig gemacht werden.",
+	"Dieses Backup wiederherstellen?",
+	"Dein aktueller Spielstand wird ersetzt.",
+	"Statistiken bearbeiten deinen Spielstand.",
+	"Fortfahren?",
+	"Beim nächsten Start anwenden?",
+	"Der Spielstand wird beim Start aktualisiert.",
+	"Pflanzen-Stufen werden in dieser",
+	"Version nicht gespeichert.",
+	"Backup gespeichert.",
+	"Backup konnte nicht gespeichert werden."
 };
 static const Strings kStringsPT = {
 	"Configurações",
@@ -307,7 +398,23 @@ static const Strings kStringsPT = {
 	"sair do jogo?",
 	"SAIR", "CANCELAR",
 	"Tela",
-	"Eventos", "Ativar eventos", "Forçar eventos locais"
+	"Eventos", "Ativar eventos", "Forçar eventos locais",
+	"Dados",
+	"Guardar dados", "Carregar dados", "Redefinir dados", "Sem backups",
+	"Estatísticas", "Moedas", "Gemas", "Níveis de plantas",
+	"OK", "APLICAR", "CARREGAR", "REDEFINIR",
+	"Redefinir TODOS os dados?",
+	"Isto não pode ser desfeito.",
+	"Restaurar este backup?",
+	"A tua partida atual será substituída.",
+	"Estatísticas editam a tua partida.",
+	"Continuar?",
+	"Aplicar no próximo arranque?",
+	"A partida será atualizada ao iniciar.",
+	"Níveis de plantas não são",
+	"guardados nesta versão.",
+	"Backup guardado.",
+	"Não foi possível guardar o backup."
 };
 static const Strings kStringsIT = {
 	"Configurazione",
@@ -329,7 +436,23 @@ static const Strings kStringsIT = {
 	"uscire dal gioco?",
 	"ESCI", "ANNULLA",
 	"Schermo",
-	"Eventi", "Attiva eventi", "Forza eventi locali"
+	"Eventi", "Attiva eventi", "Forza eventi locali",
+	"Dati",
+	"Salva dati", "Carica dati", "Reimposta dati", "Nessun backup",
+	"Statistiche", "Monete", "Gemme", "Livelli piante",
+	"OK", "APPLICA", "CARICA", "REIMPOSTA",
+	"Reimpostare TUTTI i dati?",
+	"Questa azione non può essere annullata.",
+	"Ripristinare questo backup?",
+	"La partita attuale verrà sostituita.",
+	"Statistiche modifica la partita.",
+	"Continuare?",
+	"Applicare al prossimo avvio?",
+	"La partita verrà aggiornata all'avvio.",
+	"I livelli delle piante non sono",
+	"salvati in questa versione.",
+	"Backup salvato.",
+	"Impossibile salvare il backup."
 };
 
 static const Strings *get_strings(const char *locale) {
@@ -1332,7 +1455,8 @@ struct EditConfig {
  * Menu navigation
  * ========================================================================= */
 enum class Screen { Main, Resolution, Fps, Language, Currency, Bindings, BindEdit,
-                    GamepadBinds, GamepadBindPick, GamepadDevicePick, DisplayPick, Events };
+                    GamepadBinds, GamepadBindPick, GamepadDevicePick, DisplayPick, Events,
+                    Data, DataLoad, Stats, StatsAmount };
 
 /* =========================================================================
  * Global state
@@ -1389,6 +1513,19 @@ bool  g_mouse_down = false;
 /* Close/back button pressed state */
 bool g_close_pressed = false;
 bool g_back_pressed  = false;
+
+/* Generic confirmation dialog (shares the quit-confirm panel). Quit is one preset;
+ * Data/Stats actions use the same panel with their own text and a ConfirmAction. */
+enum class ConfirmAction : int { None = 0, Quit, LoadBackup, ResetData, StatsApply, StatsOpen };
+char g_confirm_title[96] = "";
+char g_confirm_msg1[160] = "";
+char g_confirm_msg2[160] = "";
+char g_confirm_ok_label[32] = "";
+char g_confirm_cancel_label[32] = ""; /* empty = single button */
+ConfirmAction g_confirm_action = ConfirmAction::None;
+char g_confirm_backup_path[1024] = ""; /* LoadBackup target: backup dir name */
+int g_stats_target = 0;                /* StatsAmount: 0 = coins, 1 = gems */
+int g_stats_pending_value = 0;         /* value to write on StatsApply */
 
 /* Quit-confirm button pressed state */
 bool g_quit_btn_pressed = false;
@@ -1539,7 +1676,7 @@ Uint32  g_trans_start_ms = 0;
 float   g_trans_t        = 1.0f;   /* normalised [0,1], 1 = complete */
 
 /* Saved scroll position per screen – restored when navigating back */
-static const int kNumScreens = 12; /* must match Screen enum count */
+static const int kNumScreens = 16; /* must match Screen enum count */
 float   g_saved_scroll[kNumScreens] = {};
 
 /* Remappable pad buttons shown in Gamepad Configuration (Start/A/Back/L-R fixed). */
@@ -1755,6 +1892,8 @@ static std::vector<Item> build_items(Screen screen, const Strings *str) {
         items.push_back({str->input_config, true, false, false, ""});
         items.push_back({str->gamepad_config, true, false, false, ""});
         items.push_back({str->events_config, true, false, false, ""});
+        items.push_back({str->data_config, true, false, false, ""});
+        items.push_back({str->stats_config, true, false, false, ""});
         items.push_back({str->view_achievements, true, false, false, ""});
         items.push_back({str->achievement_notify, false, false,
                          g_edit.achievement_notifications != 0, ""});
@@ -1853,6 +1992,15 @@ static std::vector<Item> build_items(Screen screen, const Strings *str) {
     } else if (screen == Screen::Events) {
         items.push_back({str->events_enable, false, false, g_edit.use_cdn != 0, ""});
         items.push_back({str->events_force_local, false, false, g_edit.rewrite_cdn != 0, ""});
+    } else if (screen == Screen::Data) {
+        items.push_back({str->data_save, true, false, false, ""});
+        items.push_back({str->data_load, true, false, false, ""});
+        items.push_back({str->data_reset, false, false, false, ""});
+    } else if (screen == Screen::Stats) {
+        items.push_back({str->stats_coins, false, false, false, ""});
+        items.push_back({str->stats_gems, false, false, false, ""});
+        items.push_back({str->stats_plants, false, false, false, ""});
+        items.push_back({str->apply_btn, false, false, false, ""});
     } else if (screen == Screen::DisplayPick) {
         const int effective = g_edit.video_display;
         std::vector<DetectedDisplay> displays = list_detected_displays();
@@ -2422,6 +2570,8 @@ static void draw_panel_content(Screen screen, float dx,
     else if (screen == Screen::GamepadDevicePick) title = str->gamepad_selected;
     else if (screen == Screen::DisplayPick) title = str->display_config;
     else if (screen == Screen::Events)     title = str->events_config;
+    else if (screen == Screen::Data)       title = str->data_config;
+    else if (screen == Screen::Stats)      title = str->stats_config;
 
     /* BindEdit: use the bind's display name as the title */
     static char s_bind_edit_title[128];
@@ -2976,6 +3126,17 @@ static void handle_event(const SDL_Event *e) {
 	} else if (g_screen == Screen::Events) {
 		ritems.push_back({false,false,false,g_edit.use_cdn!=0,-1,0,0,0,0,nullptr,nullptr,nullptr});
 		ritems.push_back({false,false,false,g_edit.rewrite_cdn!=0,-1,0,0,0,0,nullptr,nullptr,nullptr});
+	} else if (g_screen == Screen::Data) {
+		/* Data screen rows: 0=Save, 1=Load, 2=Reset */
+		ritems.push_back({true, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Save (arrow) */
+		ritems.push_back({true, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Load (arrow) */
+		ritems.push_back({false, false, false, g_edit.data_reset_confirm, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Reset (checkbox) */
+	} else if (g_screen == Screen::Stats) {
+		/* Stats screen rows: 0=Coins, 1=Gems, 2=Plant Levels, 3=Apply */
+		ritems.push_back({false, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Coins (display) */
+		ritems.push_back({false, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Gems (display) */
+		ritems.push_back({false, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Plant Levels (info) */
+		ritems.push_back({false, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Apply (button) */
 	} else if (g_screen == Screen::DisplayPick) {
 		const std::vector<DetectedDisplay> displays = list_detected_displays();
 		const size_t n = displays.empty() ? 1 : displays.size();
@@ -3072,6 +3233,9 @@ static void handle_event(const SDL_Event *e) {
 				/* Convert to uppercase for display and storage */
 				for (char *p = g_captured_key; *p; ++p)
 					*p = (char)std::toupper((unsigned char)*p);
+				/* SDL names the comma key ","; store the readable alias */
+				if (std::strcmp(g_captured_key, ",") == 0)
+					SDL_strlcpy(g_captured_key, "COMMA", sizeof(g_captured_key));
 			}
 		}
 	} else if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_LEFT) {
@@ -3271,10 +3435,18 @@ static void handle_event(const SDL_Event *e) {
 
 			if (ritems[i].is_arrow) {
 				if (g_screen == Screen::Main) {
-					if (i == 11) {
+					if (i == 13) {
 						/* Exit: no menu click SFX — dialog open plays exit_click. */
 						show_quit_confirm();
+					} else if (i == 9) {
+						/* Stats: open Stats screen */
+						play_sound(g_snd_next);
+						begin_transition(Screen::Stats, true);
 					} else if (i == 8) {
+						/* Data: open Data screen */
+						play_sound(g_snd_next);
+						begin_transition(Screen::Data, true);
+					} else if (i == 10) {  /* View Achievements — open SFX is exit_click (same as quit). */
 						/* View Achievements — open SFX is exit_click (same as quit). */
 						achievements_screen_request_open();
 					} else {
@@ -3295,6 +3467,16 @@ static void handle_event(const SDL_Event *e) {
 					if (i == 0) {
 						play_sound(g_snd_next);
 						begin_transition(Screen::GamepadDevicePick, true);
+					}
+				} else if (g_screen == Screen::Data) {
+					if (i == 0) {
+						/* Save: show confirmation */
+						play_sound(g_snd_next);
+						begin_transition(Screen::Main, false);
+					} else if (i == 1) {
+						/* Load: show confirmation */
+						play_sound(g_snd_next);
+						begin_transition(Screen::Main, false);
 					}
 				} else {
 					play_sound(g_snd_next);
@@ -3402,6 +3584,24 @@ static void handle_event(const SDL_Event *e) {
 						}
 					}
 					pvz2_gamepad_reload();
+				} else if (g_screen == Screen::Data) {
+					if (i == 2) {
+						/* Reset Data: return to Main */
+						play_sound(g_snd_next);
+						begin_transition(Screen::Main, false);
+					}
+				} else if (g_screen == Screen::Stats) {
+					/* Stats rows: apply or info */
+					if (i == 3) {
+						/* Apply: splice saves then clear override */
+						play_sound(g_snd_next);
+						pvz2_apply_stat_overrides();
+						g_open = false;
+					} else {
+						/* Coins/Gems/Plant Levels: just info, return to Main */
+						play_sound(g_snd_next);
+						begin_transition(Screen::Main, false);
+					}
 				}
 			}
 			break;
