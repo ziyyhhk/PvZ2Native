@@ -2,6 +2,9 @@
 /build/
 /out/
 /game/
+/dist/
+tools/
+.flatpak-builder/
 
 # Visual Studio
 /.vs/

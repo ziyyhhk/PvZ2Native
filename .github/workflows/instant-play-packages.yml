@@ -1,0 +1,135 @@
+name: Instant-play packages
+
+# Builds every instant-play package (deb, AppImage, Flatpak, Setup.exe, msi)
+# in GitHub Actions and publishes them as a GitHub Release. Nothing is built
+# on the developer machine. Packaged binaries are the upstream PvZ2Native
+# release binaries (see packaging/instant-play/download-upstream.sh);
+# EA game files (libPVZ2.so/data.obb) are NOT embedded -- the instant
+# launcher fetches them on first run (or the user supplies their own).
+#
+# Trigger manually (Actions tab -> Run workflow, choose tag_name) or by
+# pushing a tag like v2026.10.24-instant1.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag to create (e.g. v2026.10.24-instant1)"
+        required: true
+        default: "v2026.10.24-instant1"
+  push:
+    tags:
+      - "v*-instant*"
+
+permissions:
+  contents: write
+
+jobs:
+  linux-and-setupexe:
+    name: deb / AppImage / Flatpak / Setup.exe
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl python3 python3-pil dpkg-dev \
+            nsis msitools flatpak flatpak-builder
+
+      - name: Download upstream binaries
+        run: sh packaging/instant-play/download-upstream.sh
+
+      - name: Build .deb
+        env:
+          PVZ2_BIN_FILE: ${{ github.workspace }}/dist/upstream/pvz2
+        run: sh packaging/instant-play/build-deb.sh
+
+      - name: Build AppImage
+        env:
+          PVZ2_BIN_FILE: ${{ github.workspace }}/dist/upstream/pvz2
+        run: sh packaging/instant-play/build-appimage.sh
+
+      - name: Build Flatpak bundle
+        env:
+          PVZ2_BIN_FILE: ${{ github.workspace }}/dist/upstream/pvz2
+        run: sh packaging/instant-play/build-flatpak.sh
+
+      - name: Build Setup.exe (and .msi via wixl when available)
+        env:
+          PVZ2_EXE_FILE: ${{ github.workspace }}/dist/upstream/pvz2.exe
+        run: sh packaging/instant-play/windows/build-installers.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.flatpak
+            dist/*-Setup.exe
+            dist/*.msi
+          if-no-files-found: error
+
+  windows-msi:
+    name: PvZ2Native.msi (WiX, Windows runner)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build MSI (WiX 5 via dotnet tool)
+        shell: pwsh
+        run: packaging/instant-play/windows/build-msi.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-msi
+          path: dist/PvZ2Native.msi
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [linux-and-setupexe, windows-msi]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: dist
+
+      - name: Create release with all packages
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          name: PvZ2Native instant play (${{ inputs.tag_name || github.ref_name }})
+          body: |
+            ## PvZ2Native instant play
+
+            Press play, the game starts. Every package contains the
+            PvZ2Native port plus an instant launcher: on **first launch
+            only** it downloads the game data (`libPVZ2.so` + `data.obb`,
+            ~700 MB, once) from archive.org into your user data folder,
+            then launches. After that everything is local.
+
+            EA's game files are **not embedded** in these packages
+            (copyright). Prefer supplying your own legally obtained files?
+            Set `PVZ2_AUTO_DOWNLOAD=0` and put `libPVZ2.so` + `data.obb`
+            in the game folder (see `packaging/instant-play/README.md`).
+
+            | File | Install |
+            |---|---|
+            | `pvz2native_4.5.2-instant1_amd64.deb` | `sudo apt install ./pvz2native_*.deb` |
+            | `PvZ2Native.AppImage` | `chmod +x PvZ2Native.AppImage && ./PvZ2Native.AppImage` |
+            | `PvZ2Native.flatpak` | `flatpak install ./PvZ2Native.flatpak` |
+            | `PvZ2Native-Setup.exe` | run it (per-user install, Start-menu shortcut) |
+            | `PvZ2Native.msi` | run it, or `msiexec /i PvZ2Native.msi` |
+
+            Binaries repackaged from upstream
+            [ea192000/PvZ2Native](https://github.com/ea192000/PvZ2Native)
+            `v2026.10.24` by `.github/workflows/instant-play-packages.yml`.
+          files: |
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.flatpak
+            dist/*-Setup.exe
+            dist/*.msi

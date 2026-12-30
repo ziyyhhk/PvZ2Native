@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PvZ2Native.wix4.wxs -- WiX Toolset v4+ source -> PvZ2Native.msi
+     Build:  wix build PvZ2Native.wix4.wxs -o PvZ2Native.msi
+     (requires the .NET-based WiX CLI: dotnet tool install --global wix)
+     The v3 PvZ2Native.wxs in this folder is the equivalent for wixl/msitools.
+     Installs per-user to %LOCALAPPDATA%\PvZ2Native\app. Game files are NOT
+     embedded; pvz2-instant.ps1 fetches them on first run. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="PvZ2Native (instant play)" Language="1033" Version="4.5.2.1"
+           Manufacturer="ziyyhhk" UpgradeCode="7E3A9C2B-4D5E-4F60-9A1B-2C3D4E5F6071"
+           Scope="perUser" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of PvZ2Native is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="AppDataPvZ2" Name="PvZ2Native">
+        <Directory Id="INSTALLFOLDER" Name="app">
+          <Component Id="PvZ2NativeExe">
+            <File Id="pvz2.exe" Source="pvz2.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="InstantLauncher">
+            <File Id="pvz2-instant.cmd" Source="pvz2-instant.cmd" KeyPath="yes" />
+            <File Id="pvz2-instant.ps1" Source="pvz2-instant.ps1" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="PvZ2MenuDir" Name="PvZ2Native">
+        <Component Id="StartMenuShortcut">
+          <RegistryValue Root="HKCU" Key="Software\Pvz2Native" Name="installed"
+                         Type="integer" Value="1" KeyPath="yes" />
+          <Shortcut Id="PvZ2StartMenu" Name="Plants vs. Zombies 2"
+                    Description="Play Plants vs. Zombies 2"
+                    Target="[INSTALLFOLDER]pvz2-instant.cmd"
+                    WorkingDirectory="INSTALLFOLDER" />
+          <RemoveFolder Id="RemoveMenuDir" Directory="PvZ2MenuDir" On="uninstall" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="MainFeature" Title="PvZ2Native" Level="1">
+      <ComponentRef Id="PvZ2NativeExe" />
+      <ComponentRef Id="InstantLauncher" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

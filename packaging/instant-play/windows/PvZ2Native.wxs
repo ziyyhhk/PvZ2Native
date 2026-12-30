@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PvZ2Native.wxs -- WiX installer source -> PvZ2Native.msi
+     Installs per-user to %LOCALAPPDATA%\PvZ2Native\app (writable, so the
+     instant launcher can fetch/cache game files on first run).
+     Build on Windows:  wix build PvZ2Native.wxs -o PvZ2Native.msi
+     Build on Linux:    wixl PvZ2Native.wxs PvZ2Native.msi   (msitools)
+     Game files are NOT embedded; pvz2-instant.ps1 fetches them on first run. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="PvZ2Native (instant play)" Language="1033" Version="4.5.2.1"
+           Manufacturer="ziyyhhk" UpgradeCode="7E3A9C2B-4D5E-4F60-9A1B-2C3D4E5F6071">
+    <Package InstallerVersion="200" Compressed="yes" InstallPrivileges="limited"
+             Platform="x64" Description="Plants vs. Zombies 2 PC port wrapper (instant play)" />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of PvZ2Native is already installed." />
+    <Media Id="1" Cabinet="media1.cab" EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="AppDataPvZ2" Name="PvZ2Native">
+          <Directory Id="INSTALLDIR" Name="app">
+            <Component Id="PvZ2NativeExe" Guid="A1B2C3D4-1111-4A00-9000-000000000001">
+              <File Id="pvz2.exe" Source="pvz2.exe" KeyPath="yes" />
+            </Component>
+            <Component Id="InstantLauncher" Guid="A1B2C3D4-1111-4A00-9000-000000000002">
+              <File Id="pvz2-instant.cmd" Source="pvz2-instant.cmd" KeyPath="yes" />
+              <File Id="pvz2-instant.ps1" Source="pvz2-instant.ps1" />
+            </Component>
+            <Component Id="StartMenuShortcut" Guid="A1B2C3D4-1111-4A00-9000-000000000003">
+              <RegistryValue Root="HKCU" Key="Software\Pvz2Native" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+              <Shortcut Id="PvZ2StartMenu" Name="Plants vs. Zombies 2"
+                        Description="Play Plants vs. Zombies 2"
+                        Target="[INSTALLDIR]pvz2-instant.cmd"
+                        WorkingDirectory="INSTALLDIR" />
+              <RemoveFolder Id="RemovePvZ2Dir" Directory="INSTALLDIR" On="uninstall" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="PvZ2MenuDir" Name="PvZ2Native" />
+      </Directory>
+    </Directory>
+    <Feature Id="MainFeature" Title="PvZ2Native" Level="1">
+      <ComponentRef Id="PvZ2NativeExe" />
+      <ComponentRef Id="InstantLauncher" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Product>
+</Wix>
