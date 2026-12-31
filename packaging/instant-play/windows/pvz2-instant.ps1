@@ -6,13 +6,20 @@
 #
 # Env overrides: PVZ2_GAME_DIR, PVZ2_ARCHIVE_URL, PVZ2_AUTO_DOWNLOAD=0.
 $ErrorActionPreference = 'Stop'
+# PS 5.1 defaults to TLS 1.0/1.1 for Invoke-WebRequest (archive.org needs
+# TLS 1.2+) and renders download progress so slowly the transfer crawls.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$ProgressPreference = 'SilentlyContinue'
 
-$DataDir = Join-Path $env:LOCALAPPDATA 'PvZ2Native'
+$LocalAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $env:USERPROFILE 'AppData\Local' }
+$DataDir = Join-Path $LocalAppData 'PvZ2Native'
 $GameDir = if ($env:PVZ2_GAME_DIR) { $env:PVZ2_GAME_DIR } else { Join-Path $DataDir 'game' }
 $Exe = Join-Path $PSScriptRoot 'pvz2.exe'
 if (-not (Test-Path $Exe)) { $Exe = Join-Path $DataDir 'app\pvz2.exe' }
+# Same archive.org item the Linux launcher uses (verified to contain
+# libPVZ2.so + the .obb); the separate "-pc" item is a different bundle.
 $ArchiveUrl = if ($env:PVZ2_ARCHIVE_URL) { $env:PVZ2_ARCHIVE_URL } else {
-    "https://archive.org/download/plants-vs-zombies-2-pc/Plants%20vs.%20Zombies%202%20-%20It's%20About%20Time.zip"
+    "https://archive.org/download/plants-vs-zombies-2-pc-linux/Plants%20vs.%20Zombies%202%20-%20It's%20About%20Time.zip"
 }
 
 function Find-GameFile([string]$Name, [string[]]$Dirs) {
@@ -38,7 +45,7 @@ if (-not $So -or -not $Obb) {
     $Zip = Join-Path $DataDir 'cache\pvz2-game.zip'
     if (-not (Test-Path $Zip)) {
         Write-Host 'PvZ2Native: first run -- downloading game data (one time, ~700 MB)...'
-        Invoke-WebRequest -Uri $ArchiveUrl -OutFile $Zip
+        Invoke-WebRequest -UseBasicParsing -Uri $ArchiveUrl -OutFile $Zip
     }
     $Tmp = Join-Path $env:TEMP ('pvz2-' + [guid]::NewGuid().ToString('N'))
     Expand-Archive -Path $Zip -DestinationPath $Tmp -Force

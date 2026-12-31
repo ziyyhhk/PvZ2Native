@@ -183,19 +183,21 @@ std::string save_path(const char *rel) {
     return base + rel;
 }
 
-/* The profile object is the one array element of `objects` that carries the `c` (coins) and
- * `g` (gems) ints -- see the save-dumper notes in the Configuration work. Returns the number of
- * stat nodes located (0/1/2) and, when `edits` is non-null, queues byte splices for the ones
- * whose value differs from what was requested. */
+/* The profile object is the `objdata` of the `objects` array element that carries the
+ * `c` (coins) and `g` (gems) ints (PlayerInfo in pp.dat/snapshot*.dat: the element itself
+ * holds uid/objclass/objdata, the balances live one level down under objdata).
+ * Returns that objdata node, or nullptr when no element has `c`/`g` ints there. */
 const RtonNode *find_profile_object(const RtonNode &root) {
     const RtonNode *objects = root.find("objects");
     if (objects == nullptr || objects->kind != RtonNode::Arr) return nullptr;
     for (const RtonNode &obj : objects->a) {
         if (obj.kind != RtonNode::Obj) continue;
-        const RtonNode *c = obj.get("c");
-        const RtonNode *g = obj.get("g");
+        const RtonNode *data = obj.get("objdata");
+        const RtonNode *owner = (data != nullptr && data->kind == RtonNode::Obj) ? data : &obj;
+        const RtonNode *c = owner->get("c");
+        const RtonNode *g = owner->get("g");
         if ((c != nullptr && c->kind == RtonNode::Int) || (g != nullptr && g->kind == RtonNode::Int))
-            return &obj;
+            return owner;
     }
     return nullptr;
 }

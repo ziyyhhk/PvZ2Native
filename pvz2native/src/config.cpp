@@ -34,6 +34,7 @@
 #include <pvz2native/log.h>
 
 #include <cctype>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>

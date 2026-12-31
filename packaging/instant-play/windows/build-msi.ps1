@@ -1,8 +1,10 @@
 # build-msi.ps1 -- build PvZ2Native.msi on Windows (used by GitHub Actions
 # windows-latest job; also runnable locally on Windows).
 #
-# - downloads upstream pvz2.exe if dist\upstream\pvz2.exe is missing
-#   ($env:PVZ2_UPSTREAM_TAG, default v2026.10.24)
+# - requires a pvz2.exe COMPILED FROM THIS REPO's source (set PVZ2_EXE_FILE,
+#   or place it at dist\upstream\pvz2.exe / build-win\pvz2native\Release\pvz2.exe).
+#   Never falls back to downloading upstream binaries: that silently ships a
+#   binary without this fork's changes (the instant1..instant7 bug).
 # - installs WiX Toolset 5.0.2 as a dotnet tool if `wix` is not on PATH
 #   (v5 avoids the OSMF license gate introduced in WiX v6/v7)
 # - stages pvz2.exe + instant launcher and runs: wix build PvZ2Native.wix4.wxs
@@ -10,19 +12,15 @@
 # Inputs (env): PVZ2_EXE_FILE, OUT_MSI (default dist\PvZ2Native.msi).
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
-$Tag = if ($env:PVZ2_UPSTREAM_TAG) { $env:PVZ2_UPSTREAM_TAG } else { 'v2026.10.24' }
 $ExeFile = if ($env:PVZ2_EXE_FILE) { $env:PVZ2_EXE_FILE } else { Join-Path $Root 'dist\upstream\pvz2.exe' }
+if (-not (Test-Path $ExeFile)) {
+    $Alt = Join-Path $Root 'build-win\pvz2native\Release\pvz2.exe'
+    if (Test-Path $Alt) { $ExeFile = $Alt }
+}
 $OutMsi = if ($env:OUT_MSI) { $env:OUT_MSI } else { Join-Path $Root 'dist\PvZ2Native.msi' }
 
 if (-not (Test-Path $ExeFile)) {
-    New-Item -ItemType Directory -Force -Path (Split-Path $ExeFile) | Out-Null
-    $Zip = Join-Path $env:TEMP 'pvz2-windows.zip'
-    Invoke-WebRequest -Uri "https://github.com/ea192000/PvZ2Native/releases/download/$Tag/PvZ2Native-v4.5.2-Windows.zip" -OutFile $Zip
-    $Tmp = Join-Path $env:TEMP ('pvz2-win-' + [guid]::NewGuid().ToString('N'))
-    Expand-Archive $Zip $Tmp -Force
-    $Hit = Get-ChildItem $Tmp -Recurse -File -Filter 'pvz2.exe' | Select-Object -First 1
-    if (-not $Hit) { throw 'pvz2.exe not found in upstream Windows zip' }
-    Copy-Item $Hit.FullName $ExeFile -Force
+    throw "pvz2.exe not found (looked for $ExeFile). Compile from source first (see compile-ninja.bat / the build-windows CI job) and set PVZ2_EXE_FILE."
 }
 
 $Wix = Get-Command wix -ErrorAction SilentlyContinue

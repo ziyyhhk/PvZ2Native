@@ -2,21 +2,28 @@ name: Instant-play packages
 
 # Builds every instant-play package (deb, AppImage, Flatpak, Setup.exe, msi)
 # in GitHub Actions and publishes them as a GitHub Release. Nothing is built
-# on the developer machine. Packaged binaries are the upstream PvZ2Native
-# release binaries (see packaging/instant-play/download-upstream.sh);
+# on the developer machine.
+#
+# IMPORTANT: the pvz2/pvz2.exe inside every package is COMPILED FROM THIS
+# REPO's source by the build-linux / build-windows jobs below. Do not switch
+# back to downloading upstream release binaries (download-upstream.sh):
+# repackaging upstream binaries silently ships a binary WITHOUT this fork's
+# changes (Stats/Data screens, bind migration, ...), which is exactly the
+# bug that shipped in instant1..instant7.
+#
 # EA game files (libPVZ2.so/data.obb) are NOT embedded -- the instant
 # launcher fetches them on first run (or the user supplies their own).
 #
 # Trigger manually (Actions tab -> Run workflow, choose tag_name) or by
-# pushing a tag like v2026.10.24-instant1.
+# pushing a tag like v2026.10.24-instant8.
 
 on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag to create (e.g. v2026.10.24-instant1)"
+        description: "Release tag to create (e.g. v2026.10.24-instant8)"
         required: true
-        default: "v2026.10.24-instant2"
+        default: "v2026.10.24-instant8"
   push:
     tags:
       - "v*-instant*"
@@ -25,8 +32,68 @@ permissions:
   contents: write
 
 jobs:
-  linux-and-setupexe:
+  build-linux:
+    name: Compile pvz2 (Linux, from source)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ unzip \
+            python3 python3-jinja2 \
+            libasound2-dev libpulse-dev libx11-dev libxext-dev libxcursor-dev \
+            libxinerama-dev libxrandr-dev libxi-dev libgl1-mesa-dev \
+            libegl1-mesa-dev libwayland-dev wayland-protocols \
+            libxkbcommon-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev
+
+      - name: Compile from source
+        run: ./compile.sh --no-assets --clean --jobs 4
+
+      - name: Verify new UI is in the binary (no upstream fallback!)
+        run: |
+          grep -a -q "Reset ALL game data" build/pvz2native/pvz2 || { echo "FAIL: Data/Stats strings missing from pvz2 -- wrong binary?"; exit 1; }
+          grep -a -q "Save Data" build/pvz2native/pvz2 || { echo "FAIL: 'Save Data' missing from pvz2"; exit 1; }
+          ls -lh build/pvz2native/pvz2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pvz2-linux
+          path: build/pvz2native/pvz2
+          if-no-files-found: error
+
+  build-windows:
+    name: Compile pvz2.exe (Windows, from source)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile from source (MSVC x64)
+        shell: pwsh
+        run: |
+          $Boost = (Resolve-Path third_party\boost_1_84_0).Path
+          cmake -S . -B build-win -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+            "-DBOOST_ROOT=$Boost" "-DBoost_INCLUDE_DIR=$Boost" -DBoost_NO_SYSTEM_PATHS=ON
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
+          cmake --build build-win --config Release --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "cmake build failed" }
+          $Exe = "build-win\pvz2native\Release\pvz2.exe"
+          if (-not (Test-Path $Exe)) { throw "pvz2.exe not found at $Exe" }
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $Exe).Path)
+          $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+          if (-not $text.Contains("Reset ALL game data")) { throw "FAIL: Data/Stats strings missing from pvz2.exe -- wrong binary?" }
+          Get-Item $Exe | Select-Object FullName, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pvz2-windows
+          path: build-win/pvz2native/Release/pvz2.exe
+          if-no-files-found: error
+
+  linux-packages:
     name: deb / AppImage / Flatpak / Setup.exe
+    needs: [build-linux, build-windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -37,8 +104,12 @@ jobs:
           sudo apt-get install -y curl python3 python3-pil dpkg-dev \
             nsis msitools flatpak flatpak-builder
 
-      - name: Download upstream binaries
-        run: sh packaging/instant-play/download-upstream.sh
+      - name: Stage compiled binaries (from source, never upstream)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pvz2-*
+          path: dist/upstream
+          merge-multiple: true
 
       - name: Build .deb
         env:
@@ -73,12 +144,21 @@ jobs:
 
   windows-msi:
     name: PvZ2Native.msi (WiX, Windows runner)
+    needs: [build-windows]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
+      - name: Stage compiled pvz2.exe (from source, never upstream)
+        uses: actions/download-artifact@v4
+        with:
+          name: pvz2-windows
+          path: dist/upstream
+
       - name: Build MSI (WiX 5 via dotnet tool)
         shell: pwsh
+        env:
+          PVZ2_EXE_FILE: ${{ github.workspace }}\dist\upstream\pvz2.exe
         run: packaging/instant-play/windows/build-msi.ps1
 
       - uses: actions/upload-artifact@v4
@@ -89,7 +169,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [linux-and-setupexe, windows-msi]
+    needs: [linux-packages, windows-msi]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -106,15 +186,22 @@ jobs:
             ## PvZ2Native instant play
 
             Press play, the game starts. Every package contains the
-            PvZ2Native port plus an instant launcher: on **first launch
-            only** it downloads the game data (`libPVZ2.so` + `data.obb`,
-            ~700 MB, once) from archive.org into your user data folder,
-            then launches. After that everything is local.
+            PvZ2Native port (compiled from this repo's source) plus an
+            instant launcher: on **first launch only** it downloads the
+            game data (`libPVZ2.so` + `data.obb`, ~700 MB, once) from
+            archive.org into your user data folder, then launches.
+            After that everything is local.
 
             EA's game files are **not embedded** in these packages
             (copyright). Prefer supplying your own legally obtained files?
             Set `PVZ2_AUTO_DOWNLOAD=0` and put `libPVZ2.so` + `data.obb`
             in the game folder (see `packaging/instant-play/README.md`).
+
+            In-game **Configuration** now includes **Data** (Save / Load /
+            Reset) and **Stats** (coins/gems overrides, applied at next
+            launch). Saves auto-persist in the stable save dir
+            (`~/.local/share/PvZ2Native/save/`, `%LOCALAPPDATA%\PvZ2Native\save\`
+            on Windows) and migrate from older `userdata/` locations.
 
             | File | Install |
             |---|---|
@@ -124,9 +211,9 @@ jobs:
             | `PvZ2Native-Setup.exe` | run it (per-user install, Start-menu shortcut) |
             | `PvZ2Native.msi` | run it, or `msiexec /i PvZ2Native.msi` |
 
-            Binaries repackaged from upstream
-            [ea192000/PvZ2Native](https://github.com/ea192000/PvZ2Native)
-            `v2026.10.24` by `.github/workflows/instant-play-packages.yml`.
+            Binaries compiled from this repo by
+            `.github/workflows/instant-play-packages.yml`
+            (build-linux / build-windows jobs).
           files: |
             dist/*.deb
             dist/*.AppImage

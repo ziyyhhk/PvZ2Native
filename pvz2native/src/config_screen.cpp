@@ -19,6 +19,7 @@
 #include <pvz2native/gfx/frame_limiter.h>
 #include <pvz2native/host_assets.h>
 #include <pvz2native/host_paths.h>
+#include <pvz2native/save_dates.h>
 #include <pvz2native/input/gamepad.h>
 
 #include <SDL.h>
@@ -1526,6 +1527,9 @@ ConfirmAction g_confirm_action = ConfirmAction::None;
 char g_confirm_backup_path[1024] = ""; /* LoadBackup target: backup dir name */
 int g_stats_target = 0;                /* StatsAmount: 0 = coins, 1 = gems */
 int g_stats_pending_value = 0;         /* value to write on StatsApply */
+int g_shown_coins = -1;                /* cached balances for the Stats screen */
+int g_shown_gems  = -1;
+std::vector<std::string> g_backup_names; /* backup dir names, newest first (DataLoad) */
 
 /* Quit-confirm button pressed state */
 bool g_quit_btn_pressed = false;
@@ -1853,6 +1857,111 @@ static void draw_item_slider(float item_x, float iy, float item_w, float item_h,
 }
 
 /* -------------------------------------------------------------------------
+ * Stats / Data helpers
+ * ---------------------------------------------------------------------- */
+
+/* Preset amounts offered on the StatsAmount picker (coins and gems alike). */
+static const int kStatsPresets[] = {0, 100, 500, 1000, 5000, 10000, 50000, 100000, 999999};
+static const int kStatsPresetCount = (int)(sizeof(kStatsPresets) / sizeof(kStatsPresets[0]));
+
+static std::string stats_save_dir(void) {
+    const pvz2_config_t *cfg = pvz2_config();
+    if (cfg && cfg->save_dir[0]) return std::string(cfg->save_dir);
+    char *base = pvz2_host_data_path();
+    std::string s = base ? base : "";
+    if (base) SDL_free(base);
+    return s;
+}
+
+static void refresh_stats_cache(void) {
+    pvz2_read_stat_values(&g_shown_coins, &g_shown_gems);
+}
+
+static std::string stats_shown_label(int which) {
+    const pvz2_config_t *cfg = pvz2_config();
+    const int pending = cfg ? (which == 0 ? cfg->stats_coins : cfg->stats_gems) : -1;
+    const int shown = pending >= 0 ? pending : (which == 0 ? g_shown_coins : g_shown_gems);
+    if (shown < 0) return "-";
+    char buf[32];
+    SDL_snprintf(buf, sizeof(buf), "%d", shown);
+    return buf;
+}
+
+/* Copy the live save (userdata/ + prefs.dat) into <save>/backups/<name>/.
+ * Returns true when at least userdata/ was copied. */
+static bool backup_current_save(const std::string &name) {
+    namespace fs = std::filesystem;
+    const std::string base = stats_save_dir();
+    if (base.empty()) return false;
+    std::error_code ec;
+    const fs::path dest = fs::path(base) / "backups" / name;
+    const fs::path src_user = fs::path(base) / "userdata";
+    if (!fs::is_directory(src_user, ec)) return false;
+    fs::create_directories(dest, ec);
+    if (ec) return false;
+    fs::copy(src_user, dest / "userdata",
+             fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    if (ec) return false;
+    const fs::path src_prefs = fs::path(base) / "prefs.dat";
+    if (fs::is_regular_file(src_prefs, ec))
+        fs::copy_file(src_prefs, dest / "prefs.dat",
+                      fs::copy_options::overwrite_existing, ec);
+    return true;
+}
+
+static void refresh_backup_list(void) {
+    namespace fs = std::filesystem;
+    g_backup_names.clear();
+    const std::string base = stats_save_dir();
+    if (base.empty()) return;
+    std::error_code ec;
+    const fs::path dir = fs::path(base) / "backups";
+    if (!fs::is_directory(dir, ec)) return;
+    for (const auto &e : fs::directory_iterator(dir, ec)) {
+        std::error_code ec2;
+        if (e.is_directory(ec2) && fs::is_directory(e.path() / "userdata", ec2))
+            g_backup_names.push_back(e.path().filename().string());
+    }
+    std::sort(g_backup_names.begin(), g_backup_names.end(),
+              [](const std::string &a, const std::string &b) { return a > b; });
+}
+
+/* Restore one backup over the live save. Takes a safety backup first. */
+static bool restore_backup(const std::string &name) {
+    namespace fs = std::filesystem;
+    const std::string base = stats_save_dir();
+    if (base.empty() || name.empty()) return false;
+    const std::string stamp = std::to_string((long long)std::time(nullptr));
+    backup_current_save("pre-load-" + stamp);
+    std::error_code ec;
+    const fs::path src = fs::path(base) / "backups" / name;
+    const fs::path dst_user = fs::path(base) / "userdata";
+    if (!fs::is_directory(src / "userdata", ec)) return false;
+    fs::remove_all(dst_user, ec);
+    fs::copy(src / "userdata", dst_user,
+             fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    if (ec) return false;
+    const fs::path src_prefs = src / "prefs.dat";
+    const fs::path dst_prefs = fs::path(base) / "prefs.dat";
+    if (fs::is_regular_file(src_prefs, ec))
+        fs::copy_file(src_prefs, dst_prefs, fs::copy_options::overwrite_existing, ec);
+    return true;
+}
+
+/* Back the current save up, then wipe userdata/ + prefs.dat. Caller relaunches. */
+static bool reset_save_data(void) {
+    namespace fs = std::filesystem;
+    const std::string base = stats_save_dir();
+    if (base.empty()) return false;
+    const std::string stamp = std::to_string((long long)std::time(nullptr));
+    backup_current_save("reset-" + stamp);
+    std::error_code ec;
+    fs::remove_all(fs::path(base) / "userdata", ec);
+    fs::remove(fs::path(base) / "prefs.dat", ec);
+    return true;
+}
+
+/* -------------------------------------------------------------------------
  * Build item list for a given screen (shared by draw and hit-test)
  * ---------------------------------------------------------------------- */
 static std::vector<Item> build_items(Screen screen, const Strings *str) {
@@ -1995,12 +2104,29 @@ static std::vector<Item> build_items(Screen screen, const Strings *str) {
     } else if (screen == Screen::Data) {
         items.push_back({str->data_save, true, false, false, ""});
         items.push_back({str->data_load, true, false, false, ""});
-        items.push_back({str->data_reset, false, false, false, ""});
+        items.push_back({str->data_reset, true, false, false, ""});
+    } else if (screen == Screen::DataLoad) {
+        if (g_backup_names.empty()) {
+            items.push_back({str->data_no_backups, false, false, false, ""});
+        } else {
+            for (const std::string &n : g_backup_names)
+                items.push_back({n, false, false, false, ""});
+        }
     } else if (screen == Screen::Stats) {
-        items.push_back({str->stats_coins, false, false, false, ""});
-        items.push_back({str->stats_gems, false, false, false, ""});
-        items.push_back({str->stats_plants, false, false, false, ""});
-        items.push_back({str->apply_btn, false, false, false, ""});
+        items.push_back({str->stats_coins, true, false, false, stats_shown_label(0)});
+        items.push_back({str->stats_gems, true, false, false, stats_shown_label(1)});
+        items.push_back({str->stats_plants, false, false, false, "-"});
+        items.push_back({str->apply_btn, true, false, false, ""});
+    } else if (screen == Screen::StatsAmount) {
+        const pvz2_config_t *cfg = pvz2_config();
+        const int pending = cfg ? (g_stats_target == 0 ? cfg->stats_coins : cfg->stats_gems) : -1;
+        const int shown = g_stats_target == 0 ? g_shown_coins : g_shown_gems;
+        const int current = pending >= 0 ? pending : shown;
+        for (int i = 0; i < kStatsPresetCount; ++i) {
+            char buf[32];
+            SDL_snprintf(buf, sizeof(buf), "%d", kStatsPresets[i]);
+            items.push_back({buf, false, false, kStatsPresets[i] == current, ""});
+        }
     } else if (screen == Screen::DisplayPick) {
         const int effective = g_edit.video_display;
         std::vector<DetectedDisplay> displays = list_detected_displays();
@@ -2571,7 +2697,10 @@ static void draw_panel_content(Screen screen, float dx,
     else if (screen == Screen::DisplayPick) title = str->display_config;
     else if (screen == Screen::Events)     title = str->events_config;
     else if (screen == Screen::Data)       title = str->data_config;
+    else if (screen == Screen::DataLoad)   title = str->data_load;
     else if (screen == Screen::Stats)      title = str->stats_config;
+    else if (screen == Screen::StatsAmount)
+        title = (g_stats_target == 0) ? str->stats_coins : str->stats_gems;
 
     /* BindEdit: use the bind's display name as the title */
     static char s_bind_edit_title[128];
@@ -2809,7 +2938,7 @@ static void draw_panel_content(Screen screen, float dx,
                 icon_margin = sc(kSliderFromRight, s);
             } else if (items[i].is_arrow) {
                 icon_w = sc((float)g_tex_arrow_up.w, s);
-                if (screen == Screen::Main && (int)i == 11 && g_tex_exit_up.id)
+                if (screen == Screen::Main && (int)i == 13 && g_tex_exit_up.id)
                     icon_w = sc((float)g_tex_exit_up.w, s);
             } else if (items[i].is_edit) {
                 icon_w = sc((float)g_tex_edit_up.w, s);
@@ -2843,7 +2972,7 @@ static void draw_panel_content(Screen screen, float dx,
         if (items[i].is_slider) {
             draw_item_slider(item_x, iy, item_w, item_h, s, items[i].slider_t);
         } else if (items[i].is_arrow) {
-            bool is_exit_row = (screen == Screen::Main && (int)i == 11 && g_tex_exit_up.id && g_tex_exit_down.id);
+            bool is_exit_row = (screen == Screen::Main && (int)i == 13 && g_tex_exit_up.id && g_tex_exit_down.id);
             Tex &at = is_exit_row
                 ? (((int)i == g_arrow_pressed_idx) ? g_tex_exit_down : g_tex_exit_up)
                 : (((int)i == g_arrow_pressed_idx) ? g_tex_arrow_down : g_tex_arrow_up);
@@ -3032,6 +3161,8 @@ static void draw(SDL_Window *window) {
  * Slide transition helpers
  * ---------------------------------------------------------------------- */
 static void begin_transition(Screen to, bool forward) {
+    if (to == Screen::Stats || to == Screen::StatsAmount) refresh_stats_cache();
+    if (to == Screen::DataLoad) refresh_backup_list();
     /* Save current scroll before leaving this screen */
     g_saved_scroll[(int)g_screen] = g_scroll_offset;
 
@@ -3079,7 +3210,7 @@ static void handle_event(const SDL_Event *e) {
 	std::vector<RItem> ritems;
 	if (g_screen == Screen::Main) {
 		/* 0=display 1=res 2=fps 3=lang 4=currency 5=input 6=gamepad
-		 * 7=events 8=achievements 9=achievement_notify 10=iap 11=exit */
+		 * 7=events 8=data 9=stats 10=achievements 11=achievement_notify 12=iap 13=exit */
 		ritems.push_back({true, false,false,false,-1,0,0,0,0,nullptr,nullptr,nullptr});
 		ritems.push_back({true, false,false,false,-1,0,0,0,0,nullptr,nullptr,nullptr});
 		ritems.push_back({true, false,false,false,-1,0,0,0,0,nullptr,nullptr,nullptr});
@@ -3088,6 +3219,8 @@ static void handle_event(const SDL_Event *e) {
 		ritems.push_back({true, false,false,false,-1,0,0,0,0,nullptr,nullptr,nullptr});
 		ritems.push_back({true, false,false,false,-1,0,0,0,0,nullptr,nullptr,nullptr});
 		ritems.push_back({true, false,false,false,-1,0,0,0,0,nullptr,nullptr,nullptr}); /* events */
+		ritems.push_back({true, false,false,false,-1,0,0,0,0,nullptr,nullptr,nullptr}); /* data */
+		ritems.push_back({true, false,false,false,-1,0,0,0,0,nullptr,nullptr,nullptr}); /* stats */
 		ritems.push_back({true, false,false,false,-1,0,0,0,0,nullptr,nullptr,nullptr}); /* achievements */
 		ritems.push_back({false,false,false,g_edit.achievement_notifications!=0,-1,0,0,0,0,nullptr,nullptr,nullptr});
 		ritems.push_back({false,false,false,g_edit.emulate_iap!=0,-1,0,0,0,0,nullptr,nullptr,nullptr});
@@ -3128,15 +3261,22 @@ static void handle_event(const SDL_Event *e) {
 		ritems.push_back({false,false,false,g_edit.rewrite_cdn!=0,-1,0,0,0,0,nullptr,nullptr,nullptr});
 	} else if (g_screen == Screen::Data) {
 		/* Data screen rows: 0=Save, 1=Load, 2=Reset */
-		ritems.push_back({true, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Save (arrow) */
-		ritems.push_back({true, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Load (arrow) */
-		ritems.push_back({false, false, false, g_edit.data_reset_confirm, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Reset (checkbox) */
+		ritems.push_back({true, false, false, false, -1, 0, 0, 0, 0, nullptr, nullptr, nullptr}); /* Save (arrow) */
+		ritems.push_back({true, false, false, false, -1, 0, 0, 0, 0, nullptr, nullptr, nullptr}); /* Load (arrow) */
+		ritems.push_back({true, false, false, false, -1, 0, 0, 0, 0, nullptr, nullptr, nullptr}); /* Reset (arrow) */
+	} else if (g_screen == Screen::DataLoad) {
+		const size_t n = g_backup_names.empty() ? 1 : g_backup_names.size();
+		for (size_t k = 0; k < n; ++k)
+			ritems.push_back({false, false, false, false, -1, 0, 0, 0, 0, nullptr, nullptr, nullptr});
 	} else if (g_screen == Screen::Stats) {
 		/* Stats screen rows: 0=Coins, 1=Gems, 2=Plant Levels, 3=Apply */
-		ritems.push_back({false, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Coins (display) */
-		ritems.push_back({false, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Gems (display) */
-		ritems.push_back({false, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Plant Levels (info) */
-		ritems.push_back({false, false, false, false, -1, 0, 0, 0, nullptr, nullptr, nullptr}); /* Apply (button) */
+		ritems.push_back({true, false, false, false, -1, 0, 0, 0, 0, nullptr, nullptr, nullptr}); /* Coins (arrow -> amount) */
+		ritems.push_back({true, false, false, false, -1, 0, 0, 0, 0, nullptr, nullptr, nullptr}); /* Gems (arrow -> amount) */
+		ritems.push_back({false, false, false, false, -1, 0, 0, 0, 0, nullptr, nullptr, nullptr}); /* Plant Levels (info) */
+		ritems.push_back({true, false, false, false, -1, 0, 0, 0, 0, nullptr, nullptr, nullptr}); /* Apply (arrow) */
+	} else if (g_screen == Screen::StatsAmount) {
+		for (int k = 0; k < kStatsPresetCount; ++k)
+			ritems.push_back({false, false, false, false, -1, 0, 0, 0, 0, nullptr, nullptr, nullptr});
 	} else if (g_screen == Screen::DisplayPick) {
 		const std::vector<DetectedDisplay> displays = list_detected_displays();
 		const size_t n = displays.empty() ? 1 : displays.size();
@@ -3386,6 +3526,10 @@ static void handle_event(const SDL_Event *e) {
 			} else if (g_screen == Screen::GamepadBindPick ||
 			           g_screen == Screen::GamepadDevicePick) {
 				begin_transition(Screen::GamepadBinds, false);
+			} else if (g_screen == Screen::DataLoad) {
+				begin_transition(Screen::Data, false);
+			} else if (g_screen == Screen::StatsAmount) {
+				begin_transition(Screen::Stats, false);
 			} else if (g_screen == Screen::GamepadBinds || g_screen == Screen::Bindings) {
 				begin_transition(Screen::Main, false);
 			} else {
@@ -3469,13 +3613,31 @@ static void handle_event(const SDL_Event *e) {
 						begin_transition(Screen::GamepadDevicePick, true);
 					}
 				} else if (g_screen == Screen::Data) {
+					play_sound(g_snd_next);
 					if (i == 0) {
-						/* Save: show confirmation */
-						play_sound(g_snd_next);
-						begin_transition(Screen::Main, false);
+						/* Save: snapshot the live save into backups/<timestamp>/ */
+						const std::string stamp =
+							std::to_string((long long)std::time(nullptr));
+						backup_current_save(stamp);
 					} else if (i == 1) {
-						/* Load: show confirmation */
-						play_sound(g_snd_next);
+						/* Load: pick a backup on the DataLoad screen */
+						begin_transition(Screen::DataLoad, true);
+					} else if (i == 2) {
+						/* Reset: back the save up, wipe it, relaunch fresh */
+						if (reset_save_data()) relaunch_process();
+					}
+				} else if (g_screen == Screen::Stats) {
+					play_sound(g_snd_next);
+					if (i == 0 || i == 1) {
+						g_stats_target = (i == 0) ? 0 : 1;
+						begin_transition(Screen::StatsAmount, true);
+					} else if (i == 3) {
+						/* Apply: overrides were written to config.ini by the
+						 * amount picker; they splice into the save at the
+						 * next boot (main.c), so relaunch now. */
+						const pvz2_config_t *cfg = pvz2_config();
+						if (cfg && (cfg->stats_coins >= 0 || cfg->stats_gems >= 0))
+							relaunch_process();
 						begin_transition(Screen::Main, false);
 					}
 				} else {
@@ -3502,7 +3664,7 @@ static void handle_event(const SDL_Event *e) {
 			} else {
 				play_sound(g_snd_check);
 				if (g_screen == Screen::Main) {
-					if (i == 9) {
+					if (i == 11) {
 						g_edit.achievement_notifications = !g_edit.achievement_notifications;
 						write_overlay_settings_to_ini();
 						/* Apply live immediately — no relaunch needed. Keep other
@@ -3519,7 +3681,7 @@ static void handle_event(const SDL_Event *e) {
 							live->emulate_iap,
 							g_edit.achievement_notifications,
 							live->use_cdn, live->rewrite_cdn);
-					} else if (i == 10) {
+					} else if (i == 12) {
 						g_edit.emulate_iap = !g_edit.emulate_iap;
 						write_overlay_settings_to_ini();
 					}
@@ -3584,23 +3746,25 @@ static void handle_event(const SDL_Event *e) {
 						}
 					}
 					pvz2_gamepad_reload();
-				} else if (g_screen == Screen::Data) {
-					if (i == 2) {
-						/* Reset Data: return to Main */
-						play_sound(g_snd_next);
-						begin_transition(Screen::Main, false);
-					}
+				} else if (g_screen == Screen::DataLoad) {
+					/* Restore the picked backup (safety backup taken inside),
+					 * then relaunch so the engine reloads that save. */
+					if (!g_backup_names.empty() && i < g_backup_names.size() &&
+					    restore_backup(g_backup_names[i]))
+						relaunch_process();
 				} else if (g_screen == Screen::Stats) {
-					/* Stats rows: apply or info */
-					if (i == 3) {
-						/* Apply: splice saves then clear override */
+					/* Plant Levels row: info only in 4.5.2 (no level storage). */
+					play_sound(g_snd_next);
+				} else if (g_screen == Screen::StatsAmount) {
+					/* Record the one-shot override; spliced at next boot. */
+					if (i < (size_t)kStatsPresetCount) {
+						const int v = kStatsPresets[i];
+						g_stats_pending_value = v;
+						pvz2_config_set_stat_override(g_stats_target, v);
+						if (g_stats_target == 0) g_shown_coins = v;
+						else g_shown_gems = v;
 						play_sound(g_snd_next);
-						pvz2_apply_stat_overrides();
-						g_open = false;
-					} else {
-						/* Coins/Gems/Plant Levels: just info, return to Main */
-						play_sound(g_snd_next);
-						begin_transition(Screen::Main, false);
+						begin_transition(Screen::Stats, false);
 					}
 				}
 			}
