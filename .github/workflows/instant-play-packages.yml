@@ -120,8 +120,18 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: pvz2-*
-          path: dist/upstream
-          merge-multiple: true
+          path: dist/staged
+          merge-multiple: false
+
+      - name: Collect binaries into dist/upstream
+        run: |
+          mkdir -p dist/upstream
+          find dist/staged -name pvz2 -type f -exec cp {} dist/upstream/pvz2 \;
+          find dist/staged -name pvz2.exe -type f -exec cp {} dist/upstream/pvz2.exe \;
+          chmod +x dist/upstream/pvz2
+          ls -lh dist/upstream
+          test -x dist/upstream/pvz2
+          test -s dist/upstream/pvz2.exe
 
       - name: Build .deb
         env:
