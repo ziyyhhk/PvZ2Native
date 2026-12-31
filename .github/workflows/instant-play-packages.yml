@@ -73,6 +73,8 @@ jobs:
         shell: pwsh
         run: |
           $Boost = (Resolve-Path third_party\boost_1_84_0).Path
+          python -m pip install --quiet jinja2
+          if ($LASTEXITCODE -ne 0) { throw "pip install jinja2 failed (glad needs it)" }
           cmake --version
           cmake -S . -B build-win "-DCMAKE_POLICY_VERSION_MINIMUM=3.5.0" `
             "-DBOOST_ROOT=$Boost" "-DBoost_INCLUDE_DIR=$Boost" -DBoost_NO_SYSTEM_PATHS=ON
