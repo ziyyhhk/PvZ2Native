@@ -73,7 +73,8 @@ jobs:
         shell: pwsh
         run: |
           $Boost = (Resolve-Path third_party\boost_1_84_0).Path
-          cmake -S . -B build-win -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+          cmake --version
+          cmake -S . -B build-win "-DCMAKE_POLICY_VERSION_MINIMUM=3.5.0" `
             "-DBOOST_ROOT=$Boost" "-DBoost_INCLUDE_DIR=$Boost" -DBoost_NO_SYSTEM_PATHS=ON
           if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
           cmake --build build-win --config Release --parallel 4
