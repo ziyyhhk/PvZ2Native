@@ -69,14 +69,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Python (glad codegen needs jinja2 in THIS interpreter)
+        id: setup-python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Compile from source (MSVC x64)
         shell: pwsh
         run: |
           $Boost = (Resolve-Path third_party\boost_1_84_0).Path
-          python -m pip install --quiet jinja2
+          $Py = "${{ steps.setup-python.outputs.python-path }}"
+          & $Py -m pip install --quiet jinja2
           if ($LASTEXITCODE -ne 0) { throw "pip install jinja2 failed (glad needs it)" }
+          & $Py -c "import jinja2; print('jinja2', jinja2.__version__, 'in', jinja2.__file__)"
+          if ($LASTEXITCODE -ne 0) { throw "jinja2 not importable in $Py" }
           cmake --version
-          cmake -S . -B build-win "-DCMAKE_POLICY_VERSION_MINIMUM=3.5.0" `
+          cmake -S . -B build-win "-DCMAKE_POLICY_VERSION_MINIMUM=3.5.0" "-DPython_EXECUTABLE=$Py" `
             "-DBOOST_ROOT=$Boost" "-DBoost_INCLUDE_DIR=$Boost" -DBoost_NO_SYSTEM_PATHS=ON
           if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
           cmake --build build-win --config Release --parallel 4
